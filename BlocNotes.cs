@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -40,13 +40,25 @@ namespace BlocNotesTdah89
     {
         public List<Note> Notes { get; set; }
         public List<Trait> Traits { get; set; }
-        public Tableau() { Notes = new List<Note>(); Traits = new List<Trait>(); }
+        public List<string> Noms { get; set; }     // nom de chaque couleur : Ecole, Maison...
+        public Tableau() { Notes = new List<Note>(); Traits = new List<Trait>(); Noms = new List<string>(); }
+    }
+
+    // Place de la fenetre sur l'ecran.
+    public class Place
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int W { get; set; }
+        public int H { get; set; }
+        public bool Agrandie { get; set; }
+        public bool Epinglee { get; set; }
     }
 
     // ----- Lecture et ecriture sur le disque -----
     public class Stockage
     {
-        public readonly string Dossier, Fichier, Copie, Dictee;
+        public readonly string Dossier, Fichier, Copie, Dictee, FichierPlace;
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
         public Stockage(string dossier)
@@ -55,7 +67,21 @@ namespace BlocNotesTdah89
             Fichier = Path.Combine(dossier, "tableau.json");
             Copie = Path.Combine(dossier, "tableau-precedent.json");
             Dictee = Path.Combine(dossier, "a-ajouter.txt");
+            FichierPlace = Path.Combine(dossier, "fenetre.json");
             Directory.CreateDirectory(dossier);
+        }
+
+        // Perdre la place de la fenetre n'est pas grave : une erreur ici ne bloque rien.
+        public Place ChargerPlace()
+        {
+            try { return File.Exists(FichierPlace) ? json.Deserialize<Place>(File.ReadAllText(FichierPlace, Encoding.UTF8)) : null; }
+            catch (Exception) { return null; }
+        }
+
+        public void EnregistrerPlace(Place p)
+        {
+            try { File.WriteAllText(FichierPlace, json.Serialize(p), new UTF8Encoding(false)); }
+            catch (Exception) { }
         }
 
         public string EnTexte(Tableau t) { return json.Serialize(t); }
@@ -66,6 +92,7 @@ namespace BlocNotesTdah89
             if (t == null) throw new InvalidDataException("Fichier vide");
             if (t.Notes == null) t.Notes = new List<Note>();
             if (t.Traits == null) t.Traits = new List<Trait>();
+            if (t.Noms == null) t.Noms = new List<string>();
             t.Notes.RemoveAll(n => n == null);
             t.Traits.RemoveAll(r => r == null || r.Points == null || r.Points.Count < 4);
             foreach (Note n in t.Notes) if (n.Texte == null) n.Texte = "";
@@ -192,8 +219,9 @@ namespace BlocNotesTdah89
     {
         static readonly Color[] Fonds = {
             Color.FromArgb(255, 226, 110), Color.FromArgb(255, 183, 178),
-            Color.FromArgb(172, 224, 178), Color.FromArgb(168, 212, 250) };
-        static readonly string[] NomsCouleurs = { "Jaune", "Rose", "Vert", "Bleu" };
+            Color.FromArgb(172, 224, 178), Color.FromArgb(168, 212, 250),
+            Color.FromArgb(255, 188, 112), Color.FromArgb(214, 192, 250) };
+        static readonly string[] NomsCouleurs = { "Jaune", "Rose", "Vert", "Bleu", "Orange", "Violet" };
         static readonly Color Encre = Color.FromArgb(28, 30, 36);
         const float LargeurNote = 220, HauteurNote = 110, Marge = 12, Croix = 24;
 
@@ -201,16 +229,18 @@ namespace BlocNotesTdah89
         Tableau tab;
         readonly Toile toile = new Toile();
         readonly TextBox saisie = new TextBox();
-        readonly Label etat = new Label();
-        readonly Button bStylo = new Button(), bGomme = new Button(), bAnnuler = new Button();
+        const string Nom = "Bloc-notes TDAH 89";
+        readonly Button bStylo = new Button(), bGomme = new Button(), bEpingler = new Button(), bAnnuler = new Button();
         readonly List<Button> bCouleurs = new List<Button>();
+        readonly ToolTip bulle = new ToolTip();
         readonly System.Windows.Forms.Timer minuteur = new System.Windows.Forms.Timer();
         readonly List<string> historique = new List<string>();
         readonly float ecran;      // agrandissement de l'affichage Windows
 
         float zoom = 1, vueX = -40, vueY = -40;
         int couleur = 0;
-        bool stylo, gomme, modifie, pretSaisie, anciennesDabord = true;
+        bool stylo, gomme, modifie, pretSaisie, anciennesDabord = true, epinglee, agrandieFixe;
+        Rectangle placeFixe;
         DateTime derniereModif;
         Note choisie, editee;
         Trait enCours;
@@ -226,11 +256,11 @@ namespace BlocNotesTdah89
         {
             stock = s; tab = t;
             using (Graphics g = CreateGraphics()) ecran = Math.Max(1f, g.DpiX / 96f);
-            Text = "Bloc-notes TDAH 89";
+            Etat("Enregistré");
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 10f);
-            ClientSize = new Size(P(1100), P(700));
-            MinimumSize = new Size(P(560), P(360));
+            ClientSize = new Size(P(1180), P(700));
+            MinimumSize = new Size(P(320), P(260));
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
@@ -238,28 +268,27 @@ namespace BlocNotesTdah89
             var barre = new FlowLayoutPanel {
                 Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = Color.White, Padding = new Padding(P(8), P(6), P(8), P(6)) };
-            barre.Controls.Add(Bouton(new Button(), "Nouvelle note", 126, (o, e) => NouvelleAuCentre()));
+            barre.Controls.Add(Bouton(new Button(), "Nouvelle note", 114, (o, e) => NouvelleAuCentre()));
             Button dicter = Bouton(new Button(), "Dicter", 80, (o, e) => Dicter());
             dicter.BackColor = Encre; dicter.ForeColor = Color.White;
             barre.Controls.Add(dicter);
-            barre.Controls.Add(Bouton(bStylo, "Dessiner", 90, (o, e) => ChoisirOutil(!stylo, false)));
+            barre.Controls.Add(Bouton(bStylo, "Dessiner", 82, (o, e) => ChoisirOutil(!stylo, false)));
             barre.Controls.Add(Bouton(bGomme, "Gomme", 80, (o, e) => ChoisirOutil(false, !gomme)));
             for (int i = 0; i < Fonds.Length; i++)
             {
                 int c = i;
                 Button b = Bouton(new Button(), "", 36, (o, e) => ChoisirCouleur(c));
                 b.BackColor = Fonds[i];
-                b.AccessibleName = NomsCouleurs[i];
+                b.MouseUp += (o, e) => { if (e.Button == MouseButtons.Right) NommerCouleurs(c); };
                 bCouleurs.Add(b); barre.Controls.Add(b);
             }
-            barre.Controls.Add(Bouton(bAnnuler, "Annuler", 82, (o, e) => Annuler()));
+            barre.Controls.Add(Bouton(new Button(), "Noms", 64, (o, e) => NommerCouleurs(couleur)));
+            MajNoms();
+            barre.Controls.Add(Bouton(bAnnuler, "Annuler", 76, (o, e) => Annuler()));
             barre.Controls.Add(Bouton(new Button(), "Tri date", 78, (o, e) => Trier(false)));
             barre.Controls.Add(Bouton(new Button(), "Tri couleur", 94, (o, e) => Trier(true)));
-            barre.Controls.Add(Bouton(new Button(), "Tout voir", 88, (o, e) => ToutVoir()));
-            etat.AutoSize = true; etat.ForeColor = Color.FromArgb(90, 94, 104);
-            etat.Margin = new Padding(P(10), P(10), 0, 0);
-            etat.Text = "Enregistré";
-            barre.Controls.Add(etat);
+            barre.Controls.Add(Bouton(new Button(), "Tout voir", 80, (o, e) => ToutVoir()));
+            barre.Controls.Add(Bouton(bEpingler, "Épingler", 84, (o, e) => Epingler(!epinglee)));
 
             toile.Dock = DockStyle.Fill;
             toile.BackColor = Color.FromArgb(250, 250, 248);
@@ -284,7 +313,79 @@ namespace BlocNotesTdah89
             minuteur.Tick += (o, e) => Entretien();
             minuteur.Start();
             ChoisirCouleur(0); MajAnnuler();
+            ReprendrePlace(stock.ChargerPlace());
             Shown += (o, e) => { if (tab.Notes.Count + tab.Traits.Count > 0) ToutVoir(); toile.Focus(); };
+        }
+
+        void Etat(string s) { Text = Nom + " - " + s; }
+
+        // ----- Place de la fenetre -----
+        static bool ALEcran(Rectangle r)
+        {
+            // La barre de titre doit rester attrapable sur un des ecrans.
+            var titre = new Rectangle(r.X, r.Y, r.Width, 30);
+            foreach (Screen e in Screen.AllScreens)
+            {
+                Rectangle v = Rectangle.Intersect(e.WorkingArea, titre);
+                if (v.Width >= 100 && v.Height >= 15) return true;
+            }
+            return false;
+        }
+
+        void ReprendrePlace(Place p)
+        {
+            if (p == null) return;
+            var r = new Rectangle(p.X, p.Y, p.W, p.H);
+            if (r.Width < 100 || r.Height < 100 || !ALEcran(r)) return; // ecran debranche : on repart au centre
+            StartPosition = FormStartPosition.Manual;
+            Bounds = r;
+            if (p.Agrandie) WindowState = FormWindowState.Maximized;
+            if (p.Epinglee) Shown += (o, e) => Epingler(true);
+        }
+
+        void GarderPlace()
+        {
+            Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (epinglee && !agrandieFixe) r = placeFixe;
+            stock.EnregistrerPlace(new Place { X = r.X, Y = r.Y, W = r.Width, H = r.Height,
+                Agrandie = epinglee ? agrandieFixe : WindowState == FormWindowState.Maximized, Epinglee = epinglee });
+        }
+
+        void Epingler(bool oui)
+        {
+            agrandieFixe = oui && WindowState == FormWindowState.Maximized;
+            placeFixe = Bounds;
+            epinglee = oui;
+            if (!agrandieFixe) MaximizeBox = !oui;
+            bEpingler.BackColor = oui ? Encre : Color.White;
+            bEpingler.ForeColor = oui ? Color.White : Encre;
+            GarderPlace();
+            if (editee != null) saisie.Focus(); else toile.Focus();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (epinglee && m.Msg == 0x112) // WM_SYSCOMMAND
+            {
+                int c = (int)(m.WParam.ToInt64() & 0xFFF0);
+                // Deplacer, redimensionner, agrandir ; reduire dans la barre des taches reste permis.
+                if (c == 0xF010 || c == 0xF000 || (c == 0xF030 && !agrandieFixe) ||
+                    (c == 0xF120 && WindowState == FormWindowState.Maximized)) return;
+            }
+            base.WndProc(ref m);
+            if (epinglee && m.Msg == 0x84) // WM_NCHITTEST : pas de fleches de redimensionnement sur les bords
+            {
+                long z = m.Result.ToInt64();
+                if (z >= 10 && z <= 17) m.Result = new IntPtr(18);
+            }
+        }
+
+        // Windows + fleches et autres : on revient a la place choisie, si elle est toujours a l'ecran.
+        void TenirPlace()
+        {
+            if (!epinglee || agrandieFixe || WindowState == FormWindowState.Minimized) return;
+            if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+            if (Bounds != placeFixe && ALEcran(placeFixe)) Bounds = placeFixe;
         }
 
         int P(float v) { return (int)Math.Round(v * ecran); }
@@ -349,9 +450,9 @@ namespace BlocNotesTdah89
                     g.DrawLine(croix, c.Left + m, c.Top + m, c.Right - m, c.Bottom - m);
                     g.DrawLine(croix, c.Left + m, c.Bottom - m, c.Right - m, c.Top + m);
                     g.DrawLine(croix, r.Right - 12 * Ech, r.Bottom - 4 * Ech, r.Right - 4 * Ech, r.Bottom - 12 * Ech);
-                    TextRenderer.DrawText(g, DateLisible(n.Date), petite,
+                    TextRenderer.DrawText(g, Entete(n), petite,
                         Rectangle.Round(new RectangleF(r.X + Marge * Ech, r.Y, r.Width - (Marge + Croix) * Ech, Croix * Ech)),
-                        Color.FromArgb(88, 90, 98), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.PreserveGraphicsClipping);
+                        Color.FromArgb(72, 74, 82), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsClipping);
                     if (n != editee)
                         TextRenderer.DrawText(g, n.Texte, f, ZoneTexte(n), Encre,
                             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
@@ -362,6 +463,13 @@ namespace BlocNotesTdah89
                 foreach (Trait t in tab.Traits) DessinerTrait(g, p, t);
                 if (enCours != null) DessinerTrait(g, p, enCours);
             }
+        }
+
+        // Ligne discrete en haut de la note : la date, puis le nom de sa couleur.
+        string Entete(Note n)
+        {
+            string d = DateLisible(n.Date), nom = NomDe(NumeroCouleur(n));
+            return d == "" ? nom : nom == "" ? d : d + "  -  " + nom;
         }
 
         static string DateLisible(string jour)
@@ -413,7 +521,9 @@ namespace BlocNotesTdah89
         {
             FinirSaisie();
             if (historique.Count == 0) return;
+            List<string> noms = tab.Noms; // Annuler ne touche pas aux noms des couleurs
             tab = stock.DepuisTexte(historique[historique.Count - 1]);
+            tab.Noms = noms;
             historique.RemoveAt(historique.Count - 1);
             choisie = null; MajAnnuler(); Modifie(); toile.Focus();
         }
@@ -421,7 +531,7 @@ namespace BlocNotesTdah89
         void Modifie()
         {
             modifie = true; derniereModif = DateTime.UtcNow;
-            etat.Text = "Enregistrement...";
+            Etat("Enregistrement...");
             toile.Invalidate();
         }
 
@@ -542,6 +652,55 @@ namespace BlocNotesTdah89
                 if (ex * ex + ey * ey <= rayon * rayon) return true;
             }
             return false;
+        }
+
+        string NomDe(int c) { return c < tab.Noms.Count && tab.Noms[c] != null ? tab.Noms[c] : ""; }
+
+        void MajNoms()
+        {
+            for (int i = 0; i < bCouleurs.Count; i++)
+            {
+                string n = NomDe(i);
+                bCouleurs[i].AccessibleName = n == "" ? NomsCouleurs[i] : NomsCouleurs[i] + " : " + n;
+                bulle.SetToolTip(bCouleurs[i], bCouleurs[i].AccessibleName);
+            }
+        }
+
+        // Petite fenetre avec un nom par couleur.
+        void NommerCouleurs(int premiere)
+        {
+            FinirSaisie();
+            using (var f = new Form())
+            {
+                f.Text = "Nom des couleurs"; f.AutoScaleMode = AutoScaleMode.None; f.Font = Font;
+                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = f.MinimizeBox = f.ShowInTaskbar = false;
+                f.StartPosition = FormStartPosition.CenterParent; f.BackColor = Color.White;
+                f.ClientSize = new Size(P(320), P(20 + 42 * Fonds.Length + 56));
+                var champs = new List<TextBox>();
+                for (int i = 0; i < Fonds.Length; i++)
+                {
+                    var carre = new Panel { BackColor = Fonds[i], Bounds = new Rectangle(P(20), P(20 + 42 * i), P(30), P(30)) };
+                    var champ = new TextBox { Text = NomDe(i), MaxLength = 20, AccessibleName = NomsCouleurs[i],
+                        Bounds = new Rectangle(P(62), P(22 + 42 * i), P(238), P(28)) };
+                    champs.Add(champ); f.Controls.Add(champ); f.Controls.Add(carre);
+                }
+                Button ok = Bouton(new Button(), "Valider", 100, (o, e) => { });
+                Button non = Bouton(new Button(), "Fermer", 100, (o, e) => { });
+                ok.DialogResult = DialogResult.OK; non.DialogResult = DialogResult.Cancel;
+                ok.BackColor = Encre; ok.ForeColor = Color.White;
+                int bas = P(20 + 42 * Fonds.Length + 4);
+                ok.Location = new Point(P(200), bas); non.Location = new Point(P(92), bas);
+                f.Controls.Add(ok); f.Controls.Add(non);
+                f.AcceptButton = ok; f.CancelButton = non;
+                f.Shown += (o, e) => { champs[premiere].Focus(); champs[premiere].SelectAll(); };
+                if (f.ShowDialog(this) == DialogResult.OK)
+                {
+                    var noms = new List<string>();
+                    foreach (TextBox c in champs) noms.Add(c.Text.Trim());
+                    tab.Noms = noms; MajNoms(); Modifie();
+                }
+            }
+            toile.Focus();
         }
 
         void ChoisirCouleur(int c)
@@ -719,6 +878,7 @@ namespace BlocNotesTdah89
         void Entretien()
         {
             if (geste != null) return;
+            TenirPlace();
             try
             {
                 string jour;
@@ -732,7 +892,7 @@ namespace BlocNotesTdah89
                     try { stock.Enregistrer(tab); }
                     catch (Exception) { foreach (Note n in ajoutees) tab.Notes.Remove(n); throw; }
                     Memoriser(sans); toile.Invalidate();
-                    modifie = false; etat.Text = "Enregistré";
+                    modifie = false; Etat("Enregistré");
                 }
                 stock.DicteeEnregistree();
             }
@@ -743,8 +903,8 @@ namespace BlocNotesTdah89
 
         bool Sauver()
         {
-            try { stock.Enregistrer(tab); modifie = false; etat.Text = "Enregistré"; return true; }
-            catch (Exception) { etat.Text = "Pas enregistré, nouvel essai..."; return false; }
+            try { stock.Enregistrer(tab); modifie = false; Etat("Enregistré"); return true; }
+            catch (Exception) { Etat("Pas enregistré, nouvel essai..."); return false; }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -752,7 +912,8 @@ namespace BlocNotesTdah89
             FinirSaisie();
             if (modifie && !Sauver() && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(this, "Impossible d'enregistrer dans :\n" + stock.Dossier + "\n\nFermer quand même et perdre les derniers changements ?",
-                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+                    Nom, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+            if (!e.Cancel) GarderPlace();
             base.OnFormClosing(e);
         }
     }

@@ -19,8 +19,11 @@ Un tableau blanc tout simple pour Windows 10 et 11 : un seul fichier .exe, sans 
 - Bouton Dicter : ouvre la dictée de Windows (Windows + H) dans une note
 - Bouton Dessiner : tracer à la souris
 - Bouton Gomme : cliquer sur un trait, ou passer dessus en gardant le clic, pour l'effacer. Recliquer sur le bouton, ou Échap, pour revenir aux notes
+- Carrés de couleur : choisir la couleur de la prochaine note, ou changer celle de la note sélectionnée
+- Bouton Noms (ou clic droit sur une couleur) : donner un nom à chaque couleur, par exemple École, Maison ou Travail. Il s'affiche à côté de la date
 - Bouton Tri date : ranger les notes, les plus récentes d'abord ; recliquer pour inverser
 - Bouton Tri couleur : une ligne par couleur, les plus récentes d'abord. Les dessins ne bougent pas avec les tris
+- Bouton Épingler : bloquer la fenêtre à sa place et à sa taille ; recliquer pour la libérer. Le programme se rouvre toujours là où il était
 - Molette : zoomer ; glisser le fond : se déplacer
 - Annuler ou Ctrl + Z : revenir en arrière
 
@@ -30,6 +33,7 @@ Dans `Documents\Bloc-notes TDAH 89`. L'enregistrement est automatique.
 
 - `tableau.json` : le tableau
 - `tableau-precedent.json` : la version d'avant, en secours
+- `fenetre.json` : la place de la fenêtre
 
 ## Le connecteur Claude (facultatif)
 
