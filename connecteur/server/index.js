@@ -7,7 +7,8 @@ const readline = require('readline');
 const { execFileSync } = require('child_process');
 
 const NOM = 'Bloc-notes TDAH 89';
-const COULEURS = ['jaune', 'rose', 'vert', 'bleu'];
+// Meme ordre que dans le programme.
+const COULEURS = ['jaune', 'rose', 'vert', 'bleu', 'orange', 'violet'];
 let dossierConnu = null;
 
 function dossier() {
@@ -31,6 +32,56 @@ function verifier() {
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
+function tableau() {
+  const f = path.join(verifier(), 'tableau.json');
+  const t = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')) : {};
+  return { notes: t.Notes || [], noms: t.Noms || [] };
+}
+
+const simple = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\r/g, '').trim().toLowerCase();
+
+// Accepte la couleur (« rose ») ou le nom que la personne lui a donne (« urgent »).
+function numeroCouleur(demandee, noms) {
+  const c = simple(demandee);
+  let i = noms.findIndex(n => n && simple(n) === c);
+  if (i < 0) i = COULEURS.indexOf(c);
+  if (i < 0) throw new Error('Couleur inconnue : ' + demandee + '. Choix : ' + legende(noms) + '.');
+  return i;
+}
+
+const legende = noms => COULEURS.map((c, i) => c + (noms[i] ? ' (' + noms[i] + ')' : '')).join(', ');
+
+// Depose une demande que le programme applique lui-meme. Rend vrai si c'est fait tout de suite.
+async function deposer(demandes) {
+  const f = path.join(verifier(), 'demande-' + Date.now() + '-' + process.pid + '.json');
+  fs.writeFileSync(f + '.tmp', JSON.stringify(demandes), 'utf8');
+  fs.renameSync(f + '.tmp', f);
+  for (let i = 0; i < 12; i++) {
+    await pause(300);
+    if (!fs.existsSync(f)) return true;
+  }
+  return false;
+}
+
+const ATTENTE = " En attente : ce sera fait à l'ouverture du programme (version 1.5 ou plus).";
+
+async function changer(args) {
+  const { notes, noms } = tableau();
+  const demandes = (Array.isArray(args.changements) ? args.changements : []).map(d => {
+    const cherche = simple(d.note || ''), couleur = numeroCouleur(d.couleur || '', noms);
+    if (!cherche) throw new Error('Il manque le texte de la note.');
+    let trouvees = notes.filter(n => simple(n.Texte) === cherche);
+    if (!trouvees.length) trouvees = notes.filter(n => simple(n.Texte).includes(cherche));
+    if (!trouvees.length) throw new Error('Aucune note ne contient « ' + d.note + ' ». Rien n\'a été changé.');
+    if (new Set(trouvees.map(n => simple(n.Texte))).size > 1)
+      throw new Error('Plusieurs notes contiennent « ' + d.note + ' ». Donner le texte complet. Rien n\'a été changé.');
+    return { Action: 'couleur', Texte: trouvees[0].Texte, Couleur: couleur };
+  });
+  if (!demandes.length) throw new Error('Aucun changement demandé.');
+  const fait = await deposer(demandes);
+  return demandes.length + (fait ? ' note(s) : couleur changée.' : ' changement(s) de couleur.' + ATTENTE);
+}
+
 async function ajouter(args) {
   const notes = (Array.isArray(args.notes) ? args.notes : [])
     .filter(n => typeof n === 'string')
@@ -38,6 +89,11 @@ async function ajouter(args) {
     .map(n => n.split(/\r\n|\r|\n/).filter(l => l.trim()).join('\r\n'))
     .filter(n => n);
   if (!notes.length) throw new Error('Aucun texte à ajouter.');
+  if (args.couleur) {
+    const couleur = numeroCouleur(args.couleur, tableau().noms);
+    const fait = await deposer(notes.map(n => ({ Action: 'ajouter', Texte: n, Couleur: couleur })));
+    return notes.length + ' note(s) en ' + COULEURS[couleur] + (fait ? ', visible(s) dans le bloc-notes.' : '.' + ATTENTE);
+  }
   const f = path.join(verifier(), 'a-ajouter.txt');
   fs.appendFileSync(f, '\r\n\r\n' + notes.join('\r\n\r\n') + '\r\n', 'utf8');
   for (let i = 0; i < 16; i++) {
@@ -48,11 +104,11 @@ async function ajouter(args) {
 }
 
 async function lire() {
-  const f = path.join(verifier(), 'tableau.json');
-  let notes = [];
-  if (fs.existsSync(f)) notes = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')).Notes || [];
-  if (!notes.length) return 'Le bloc-notes est vide.';
-  return JSON.stringify(notes.map(n => ({ texte: n.Texte, couleur: COULEURS[n.Couleur] })), null, 1);
+  const { notes, noms } = tableau();
+  return JSON.stringify({
+    couleurs: legende(noms),
+    notes: notes.map(n => ({ texte: n.Texte, couleur: COULEURS[n.Couleur], categorie: noms[n.Couleur] || undefined, date: n.Date }))
+  }, null, 1);
 }
 
 const OUTILS = [
@@ -62,11 +118,31 @@ const OUTILS = [
     description: 'Ajoute une ou plusieurs notes dans le Bloc-notes TDAH 89 de la personne, le tableau blanc sur son PC. À utiliser quand elle dit par exemple « ajoute dans mon bloc-notes », « mon bloc-notes TDAH 89 », « mon bloc-notes perso » ou « note ça ». Écrire ce qu\'elle a dicté, une idée par note.',
     inputSchema: {
       type: 'object',
-      properties: { notes: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Le texte de chaque note.' } },
+      properties: { notes: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Le texte de chaque note.' },
+        couleur: { type: 'string', description: 'Facultatif, pour toutes les notes de cet appel : jaune, rose, vert, bleu, orange, violet, ou le nom donné par la personne à une couleur (par exemple « urgent »). Voir lire_notes pour les noms. Sans couleur, la note prend celle choisie dans le programme.' }
+      },
       required: ['notes']
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     faire: ajouter
+  },
+  {
+    name: 'changer_couleur',
+    title: 'Changer la couleur de notes',
+    description: 'Change la couleur (donc la catégorie) de notes déjà présentes dans le Bloc-notes TDAH 89, quand la personne le demande. Lire les notes avant, pour avoir leur texte exact et le nom des couleurs.',
+    inputSchema: {
+      type: 'object',
+      properties: { changements: { type: 'array', minItems: 1, items: {
+        type: 'object',
+        properties: {
+          note: { type: 'string', description: 'Le texte de la note.' },
+          couleur: { type: 'string', description: 'La couleur, ou le nom que la personne lui a donné.' }
+        },
+        required: ['note', 'couleur'] } } },
+      required: ['changements']
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    faire: changer
   },
   {
     name: 'lire_notes',
@@ -90,7 +166,7 @@ async function recevoir(ligne) {
   if (m.method === 'initialize') {
     return envoyer({ id: m.id, result: {
       protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0],
-      capabilities: { tools: {} }, serverInfo: { name: 'bloc-notes-tdah-89', version: '1.0.0' } } });
+      capabilities: { tools: {} }, serverInfo: { name: 'bloc-notes-tdah-89', version: '1.1.0' } } });
   }
   if (m.method === 'ping') return envoyer({ id: m.id, result: {} });
   if (m.method === 'tools/list') return envoyer({ id: m.id, result: { tools: OUTILS.map(({ faire, ...o }) => o) } });

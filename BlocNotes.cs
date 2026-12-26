@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -42,6 +42,15 @@ namespace BlocNotesTdah89
         public List<Trait> Traits { get; set; }
         public List<string> Noms { get; set; }     // nom de chaque couleur : Ecole, Maison...
         public Tableau() { Notes = new List<Note>(); Traits = new List<Trait>(); Noms = new List<string>(); }
+    }
+
+    // Demande deposee par le connecteur Claude dans un fichier demande-*.json.
+    public class Demande
+    {
+        public string Action { get; set; }   // "ajouter" ou "couleur"
+        public string Texte { get; set; }
+        public int Couleur { get; set; }
+        public string Date;                  // jour du depot, rempli a la lecture
     }
 
     // Place de la fenetre sur l'ecran.
@@ -177,6 +186,32 @@ namespace BlocNotesTdah89
                 }
             }
             if (bloc.Length > 0) res.Add(bloc.ToString());
+            return res;
+        }
+
+        // Le connecteur ecrit chaque demande sous un autre nom puis la renomme : elle est donc toujours complete.
+        public List<Demande> LireDemandes(List<string> fichiers)
+        {
+            var res = new List<Demande>();
+            string[] trouves = Directory.GetFiles(Dossier, "demande-*.json");
+            Array.Sort(trouves, StringComparer.Ordinal);
+            foreach (string f in trouves)
+            {
+                string contenu = File.ReadAllText(f, Encoding.UTF8);
+                try
+                {
+                    string jour = Jour(File.GetLastWriteTime(f));
+                    foreach (Demande d in json.Deserialize<List<Demande>>(contenu))
+                        if (d != null && !string.IsNullOrEmpty(d.Texte)) { d.Date = jour; res.Add(d); }
+                    fichiers.Add(f);
+                }
+                catch (Exception)
+                {
+                    string cote = f + ".illisible"; // mis de cote, pour ne pas le relire sans fin
+                    if (File.Exists(cote)) File.Delete(cote);
+                    File.Move(f, cote);
+                }
+            }
             return res;
         }
 
@@ -895,10 +930,59 @@ namespace BlocNotesTdah89
                     modifie = false; Etat("Enregistré");
                 }
                 stock.DicteeEnregistree();
+                Demandes();
             }
             catch (IOException) { }                 // fichier occupe : on reessaie au tour suivant
             catch (UnauthorizedAccessException) { }
             if (modifie && (DateTime.UtcNow - derniereModif).TotalMilliseconds > 500) Sauver();
+        }
+
+        static bool MemeTexte(string a, string b)
+        {
+            return a.Replace("\r", "").Trim() == b.Replace("\r", "").Trim();
+        }
+
+        // Ajouts en couleur et changements de couleur demandes par le connecteur.
+        void Demandes()
+        {
+            var fichiers = new List<string>();
+            List<Demande> recues = stock.LireDemandes(fichiers);
+            if (fichiers.Count == 0) return;
+            string sans = stock.EnTexte(tab);
+            var ajoutees = new List<Note>();
+            var changees = new List<Note>();
+            var avantelles = new List<int>();
+            foreach (Demande d in recues)
+            {
+                int c = Math.Abs(d.Couleur) % Fonds.Length;
+                if (d.Action == "ajouter")
+                {
+                    PointF p = PlaceLibre();
+                    Note n = Creer(p.X, p.Y, d.Texte);
+                    n.Couleur = c; n.Date = d.Date; ajoutees.Add(n);
+                }
+                else if (d.Action == "couleur")
+                    foreach (Note n in tab.Notes)
+                        if (n.Couleur != c && MemeTexte(n.Texte, d.Texte))
+                        {
+                            changees.Add(n); avantelles.Add(n.Couleur); n.Couleur = c;
+                        }
+            }
+            if (ajoutees.Count + changees.Count > 0)
+            {
+                // Si l'enregistrement rate, on defait tout : les demandes seront relues au tour suivant.
+                try { stock.Enregistrer(tab); }
+                catch (Exception)
+                {
+                    foreach (Note n in ajoutees) tab.Notes.Remove(n);
+                    for (int i = changees.Count - 1; i >= 0; i--) changees[i].Couleur = avantelles[i];
+                    throw;
+                }
+                Memoriser(sans);
+                if (editee != null) saisie.BackColor = Fonds[NumeroCouleur(editee)];
+                toile.Invalidate();
+            }
+            foreach (string f in fichiers) File.Delete(f);
         }
 
         bool Sauver()
