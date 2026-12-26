@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -187,7 +187,7 @@ namespace BlocNotesTdah89
         readonly Toile toile = new Toile();
         readonly TextBox saisie = new TextBox();
         readonly Label etat = new Label();
-        readonly Button bStylo = new Button(), bAnnuler = new Button();
+        readonly Button bStylo = new Button(), bGomme = new Button(), bAnnuler = new Button();
         readonly List<Button> bCouleurs = new List<Button>();
         readonly System.Windows.Forms.Timer minuteur = new System.Windows.Forms.Timer();
         readonly List<string> historique = new List<string>();
@@ -195,11 +195,11 @@ namespace BlocNotesTdah89
 
         float zoom = 1, vueX = -40, vueY = -40;
         int couleur = 0;
-        bool stylo, modifie, pretSaisie;
+        bool stylo, gomme, modifie, pretSaisie;
         DateTime derniereModif;
         Note choisie, editee;
         Trait enCours;
-        string geste;              // "vue", "note", "taille", "trait"
+        string geste;              // "vue", "note", "taille", "trait", "gomme"
         string avant;              // etat avant le geste, pour Annuler
         bool bouge;
         Point depart;
@@ -227,7 +227,8 @@ namespace BlocNotesTdah89
             Button dicter = Bouton(new Button(), "Dicter", 80, (o, e) => Dicter());
             dicter.BackColor = Encre; dicter.ForeColor = Color.White;
             barre.Controls.Add(dicter);
-            barre.Controls.Add(Bouton(bStylo, "Dessiner", 90, (o, e) => ChoisirStylo(!stylo)));
+            barre.Controls.Add(Bouton(bStylo, "Dessiner", 90, (o, e) => ChoisirOutil(!stylo, false)));
+            barre.Controls.Add(Bouton(bGomme, "Gomme", 80, (o, e) => ChoisirOutil(false, !gomme)));
             for (int i = 0; i < Fonds.Length; i++)
             {
                 int c = i;
@@ -420,7 +421,7 @@ namespace BlocNotesTdah89
 
         void NouvelleAuCentre()
         {
-            FinirSaisie(); ChoisirStylo(false);
+            FinirSaisie(); ChoisirOutil(false, false);
             PointF p = PlaceLibre();
             Memoriser(stock.EnTexte(tab));
             Editer(Creer(p.X, p.Y, ""), false);
@@ -475,13 +476,44 @@ namespace BlocNotesTdah89
             tab.Notes.Remove(n); choisie = null; Modifie();
         }
 
-        void ChoisirStylo(bool oui)
+        void ChoisirOutil(bool dessin, bool efface)
         {
-            FinirSaisie(); stylo = oui;
-            bStylo.BackColor = oui ? Encre : Color.White;
-            bStylo.ForeColor = oui ? Color.White : Encre;
-            toile.Cursor = oui ? Cursors.Cross : Cursors.Default;
+            FinirSaisie(); stylo = dessin; gomme = efface;
+            bStylo.BackColor = dessin ? Encre : Color.White;
+            bStylo.ForeColor = dessin ? Color.White : Encre;
+            bGomme.BackColor = efface ? Encre : Color.White;
+            bGomme.ForeColor = efface ? Color.White : Encre;
+            toile.Cursor = dessin ? Cursors.Cross : efface ? Cursors.Hand : Cursors.Default;
             toile.Focus();
+        }
+
+        // La gomme enleve en entier chaque trait touche entre deux positions de la souris.
+        void Gommer(PointF a, PointF b)
+        {
+            float rayon = 10 / zoom, pas = Math.Max(1f, rayon / 2);
+            float l = Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
+            int n = (int)(l / pas) + 1;
+            int enleves = tab.Traits.RemoveAll(t => {
+                for (int i = 0; i <= n; i++)
+                    if (Touche(t, a.X + (b.X - a.X) * i / n, a.Y + (b.Y - a.Y) * i / n, rayon)) return true;
+                return false;
+            });
+            if (enleves == 0) return;
+            if (!bouge) { Memoriser(avant); bouge = true; }
+            Modifie();
+        }
+
+        static bool Touche(Trait t, float x, float y, float rayon)
+        {
+            for (int i = 0; i + 3 < t.Points.Count; i += 2)
+            {
+                float x1 = t.Points[i], y1 = t.Points[i + 1], vx = t.Points[i + 2] - x1, vy = t.Points[i + 3] - y1;
+                float d2 = vx * vx + vy * vy;
+                float k = d2 == 0 ? 0 : Math.Max(0f, Math.Min(1f, ((x - x1) * vx + (y - y1) * vy) / d2));
+                float ex = x - (x1 + k * vx), ey = y - (y1 + k * vy);
+                if (ex * ex + ey * ey <= rayon * rayon) return true;
+            }
+            return false;
         }
 
         void ChoisirCouleur(int c)
@@ -526,6 +558,7 @@ namespace BlocNotesTdah89
             if (e.Button == MouseButtons.Middle || e.Button == MouseButtons.Right) { geste = "vue"; return; }
             if (e.Button != MouseButtons.Left) return;
             if (stylo) { geste = "trait"; enCours = new Trait { Points = new List<float> { p.X, p.Y } }; return; }
+            if (gomme) { geste = "gomme"; avant = stock.EnTexte(tab); choisie = null; Gommer(p, p); return; }
             Note n = NoteSous(p);
             choisie = n;
             if (n == null) { geste = "vue"; toile.Invalidate(); return; }
@@ -542,6 +575,7 @@ namespace BlocNotesTdah89
         void Deplace(object o, MouseEventArgs e)
         {
             if (geste == null) return;
+            if (geste == "gomme") { Gommer(VersTableau(depart), VersTableau(e.Location)); depart = e.Location; return; }
             if (!bouge && geste != "trait" && Math.Abs(e.X - depart.X) + Math.Abs(e.Y - depart.Y) < P(4)) return;
             PointF p = VersTableau(e.Location);
             if (geste == "vue")
@@ -576,7 +610,7 @@ namespace BlocNotesTdah89
 
         void DoubleClic(object o, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || stylo) return;
+            if (e.Button != MouseButtons.Left || stylo || gomme) return;
             geste = null;
             PointF p = VersTableau(e.Location);
             Note n = NoteSous(p);
@@ -604,7 +638,7 @@ namespace BlocNotesTdah89
             }
             if (k == (Keys.Control | Keys.Z)) { Annuler(); return true; }
             if (k == (Keys.Control | Keys.N)) { NouvelleAuCentre(); return true; }
-            if (k == Keys.Escape) { ChoisirStylo(false); return true; }
+            if (k == Keys.Escape) { ChoisirOutil(false, false); return true; }
             if (k == Keys.Delete && choisie != null) { Supprimer(choisie); return true; }
             return base.ProcessCmdKey(ref m, k);
         }

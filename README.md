@@ -17,6 +17,7 @@ Un tableau blanc tout simple pour Windows 10 et 11 : un seul fichier .exe, sans 
 - Croix en haut à droite d'une note : la supprimer
 - Bouton Dicter : ouvre la dictée de Windows (Windows + H) dans une note
 - Bouton Dessiner : tracer à la souris
+- Bouton Gomme : cliquer sur un trait, ou passer dessus en gardant le clic, pour l'effacer. Recliquer sur le bouton, ou Échap, pour revenir aux notes
 - Molette : zoomer ; glisser le fond : se déplacer
 - Annuler ou Ctrl + Z : revenir en arrière
 
