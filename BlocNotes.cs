@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -253,7 +253,8 @@ namespace BlocNotesTdah89
                 bCouleurs.Add(b); barre.Controls.Add(b);
             }
             barre.Controls.Add(Bouton(bAnnuler, "Annuler", 82, (o, e) => Annuler()));
-            barre.Controls.Add(Bouton(new Button(), "Trier par date", 122, (o, e) => Trier()));
+            barre.Controls.Add(Bouton(new Button(), "Tri date", 78, (o, e) => Trier(false)));
+            barre.Controls.Add(Bouton(new Button(), "Tri couleur", 94, (o, e) => Trier(true)));
             barre.Controls.Add(Bouton(new Button(), "Tout voir", 88, (o, e) => ToutVoir()));
             etat.AutoSize = true; etat.ForeColor = Color.FromArgb(90, 94, 104);
             etat.Margin = new Padding(P(10), P(10), 0, 0);
@@ -559,14 +560,15 @@ namespace BlocNotesTdah89
             if (editee != null) saisie.Focus();
         }
 
-        // Range les notes en lignes, les plus recentes d'abord ; un second clic inverse l'ordre.
-        void Trier()
+        // Tri date : les plus recentes d'abord ; un second clic inverse l'ordre.
+        // Tri couleur : une ligne par couleur, les plus recentes d'abord dans chacune.
+        void Trier(bool parCouleur)
         {
             ChoisirOutil(false, false);
             if (tab.Notes.Count < 2) return;
             Memoriser(stock.EnTexte(tab));
-            anciennesDabord = !anciennesDabord;
-            int sens = anciennesDabord ? 1 : -1;
+            if (!parCouleur) anciennesDabord = !anciennesDabord;
+            int sens = !parCouleur && anciennesDabord ? 1 : -1;
             var rang = new Dictionary<Note, int>();
             float x0 = float.MaxValue, y0 = float.MaxValue;
             foreach (Note n in tab.Notes)
@@ -576,21 +578,31 @@ namespace BlocNotesTdah89
             }
             var ordre = new List<Note>(tab.Notes);
             ordre.Sort((a, b) => {
-                int c = string.CompareOrdinal(a.Date, b.Date);
+                int c = parCouleur ? NumeroCouleur(a).CompareTo(NumeroCouleur(b)) : 0;
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.Date, b.Date);
                 return sens * (c != 0 ? c : rang[a].CompareTo(rang[b]));
             });
             const float ecart = 20;
             float largeur = Math.Max(LargeurNote, toile.Width / ecran - 80), x = x0, y = y0, haut = 0;
+            Note avantElle = null;
             foreach (Note n in ordre)
             {
-                if (x > x0 && x + n.W > x0 + largeur) { x = x0; y += haut + ecart; haut = 0; }
+                bool autreCouleur = parCouleur && avantElle != null && NumeroCouleur(n) != NumeroCouleur(avantElle);
+                avantElle = n;
+                if (x > x0 && (autreCouleur || x + n.W > x0 + largeur)) { x = x0; y += haut + ecart; haut = 0; }
                 n.X = x; n.Y = y; x += n.W + ecart; haut = Math.Max(haut, n.H);
             }
             // La liste garde l'ordre chronologique, pour departager les notes de meme date.
-            if (sens < 0) ordre.Reverse();
+            ordre.Sort((a, b) => {
+                int c = string.CompareOrdinal(a.Date, b.Date);
+                return c != 0 ? c : rang[a].CompareTo(rang[b]);
+            });
             tab.Notes = ordre;
             choisie = null; Modifie(); ToutVoir();
         }
+
+        static int NumeroCouleur(Note n) { return Math.Abs(n.Couleur) % Fonds.Length; }
 
         void ToutVoir()
         {
