@@ -27,9 +27,21 @@ Dans `Documents\Bloc-notes TDAH 89`. L'enregistrement est automatique.
 - `tableau.json` : le tableau
 - `tableau-precedent.json` : la version d'avant, en secours
 
+## Le connecteur Claude (facultatif)
+
+Le bloc-notes marche très bien tout seul. Le connecteur sert à dire à Claude « ajoute dans mon bloc-notes » et à voir la note apparaître sur le tableau.
+
+Il faut Windows, un compte Claude et l'application Claude pour ordinateur. Claude est réservé aux personnes de 18 ans et plus.
+
+1. Ouvrir une fois le programme Bloc-notes TDAH 89.
+2. Télécharger `Bloc-notes-TDAH-89.mcpb` depuis la liste des fichiers.
+3. Double-cliquer dessus, puis cliquer sur « Installer » dans l'application Claude.
+
+Le connecteur ajoute et lit les notes, uniquement dans le dossier `Bloc-notes TDAH 89`. Il n'envoie rien sur Internet lui-même, mais les notes que Claude lit arrivent dans la conversation. Son code est dans le dossier `connecteur`.
+
 ## Ajouter des notes depuis un autre programme
 
-Écrire du texte (UTF-8) dans `a-ajouter.txt`, dans le même dossier. Quand le programme est ouvert, le texte devient une note en quelques secondes. Une ligne vide sépare deux notes. C'est par là que Claude peut écrire sur le tableau quand il a accès au dossier.
+Écrire du texte (UTF-8) dans `a-ajouter.txt`, dans le même dossier. Quand le programme est ouvert, le texte devient une note en quelques secondes. Une ligne vide sépare deux notes. C'est ce fichier que le connecteur utilise.
 
 ## Compiler
 

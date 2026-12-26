@@ -1,0 +1,19 @@
+{
+  "manifest_version": "0.2",
+  "name": "bloc-notes-tdah-89",
+  "display_name": "Bloc-notes TDAH 89",
+  "version": "1.0.0",
+  "description": "Ajoute et lit les notes du Bloc-notes TDAH 89, le tableau blanc sur ton PC.",
+  "author": { "name": "1989sam" },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server/index.js"] }
+  },
+  "tools": [
+    { "name": "ajouter_notes", "description": "Ajoute une ou plusieurs notes" },
+    { "name": "lire_notes", "description": "Lit les notes" }
+  ],
+  "compatibility": { "platforms": ["win32"] }
+}
