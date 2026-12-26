@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -14,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -27,6 +28,7 @@ namespace BlocNotesTdah89
         public float H { get; set; }
         public string Texte { get; set; }
         public int Couleur { get; set; }
+        public string Date { get; set; }   // creation, AAAA-MM-JJ HH:MM:SS
     }
 
     public class Trait
@@ -70,13 +72,23 @@ namespace BlocNotesTdah89
             return t;
         }
 
+        public static string Jour(DateTime d) { return d.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture); }
+
+        // Les notes faites avant la version 1.2 n'ont pas de date : on prend celle du fichier.
+        static Tableau Dater(Tableau t, string fichier)
+        {
+            string jour = Jour(File.GetLastWriteTime(fichier));
+            foreach (Note n in t.Notes) if (string.IsNullOrEmpty(n.Date)) n.Date = jour;
+            return t;
+        }
+
         public Tableau Charger(out string avertissement)
         {
             avertissement = null;
             if (!File.Exists(Fichier) && !File.Exists(Copie)) return new Tableau();
             if (File.Exists(Fichier))
             {
-                try { return DepuisTexte(File.ReadAllText(Fichier, Encoding.UTF8)); }
+                try { return Dater(DepuisTexte(File.ReadAllText(Fichier, Encoding.UTF8)), Fichier); }
                 catch (IOException) { throw; }
                 catch (UnauthorizedAccessException) { throw; }
                 catch (Exception)
@@ -91,7 +103,7 @@ namespace BlocNotesTdah89
             {
                 try
                 {
-                    Tableau t = DepuisTexte(File.ReadAllText(Copie, Encoding.UTF8));
+                    Tableau t = Dater(DepuisTexte(File.ReadAllText(Copie, Encoding.UTF8)), Copie);
                     avertissement = (avertissement ?? "Le fichier du tableau manquait.") + "\n\nLa version précédente a été reprise.";
                     return t;
                 }
@@ -110,8 +122,10 @@ namespace BlocNotesTdah89
 
         // Les textes deposes dans a-ajouter.txt deviennent des notes.
         // Une ligne vide separe deux notes.
-        public List<string> PrendreDictee()
+        // La date est celle du depot, meme si le programme n'est ouvert que plus tard.
+        public List<string> PrendreDictee(out string jour)
         {
+            jour = null;
             var res = new List<string>();
             string pris = Dictee + ".lu";
             if (!File.Exists(pris))
@@ -121,6 +135,7 @@ namespace BlocNotesTdah89
                 if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(Dictee)).TotalSeconds < 1) return res;
                 File.Move(Dictee, pris);
             }
+            jour = Jour(File.GetLastWriteTime(pris));
             var bloc = new StringBuilder();
             foreach (string ligne in File.ReadAllLines(pris, Encoding.UTF8))
             {
@@ -195,7 +210,7 @@ namespace BlocNotesTdah89
 
         float zoom = 1, vueX = -40, vueY = -40;
         int couleur = 0;
-        bool stylo, gomme, modifie, pretSaisie;
+        bool stylo, gomme, modifie, pretSaisie, anciennesDabord = true;
         DateTime derniereModif;
         Note choisie, editee;
         Trait enCours;
@@ -238,6 +253,7 @@ namespace BlocNotesTdah89
                 bCouleurs.Add(b); barre.Controls.Add(b);
             }
             barre.Controls.Add(Bouton(bAnnuler, "Annuler", 82, (o, e) => Annuler()));
+            barre.Controls.Add(Bouton(new Button(), "Trier par date", 122, (o, e) => Trier()));
             barre.Controls.Add(Bouton(new Button(), "Tout voir", 88, (o, e) => ToutVoir()));
             etat.AutoSize = true; etat.ForeColor = Color.FromArgb(90, 94, 104);
             etat.Margin = new Padding(P(10), P(10), 0, 0);
@@ -318,6 +334,7 @@ namespace BlocNotesTdah89
                         Color.FromArgb(110, 114, 124), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
             }
             using (Font f = Police(Ech))
+            using (var petite = new Font("Segoe UI", Math.Max(1f, 11f * Ech), GraphicsUnit.Pixel))
             using (var croix = new Pen(Color.FromArgb(150, Encre), Math.Max(1f, 1.6f * Ech)))
             using (var bord = new Pen(Encre, 2f * ecran))
                 foreach (Note n in tab.Notes)
@@ -331,6 +348,9 @@ namespace BlocNotesTdah89
                     g.DrawLine(croix, c.Left + m, c.Top + m, c.Right - m, c.Bottom - m);
                     g.DrawLine(croix, c.Left + m, c.Bottom - m, c.Right - m, c.Top + m);
                     g.DrawLine(croix, r.Right - 12 * Ech, r.Bottom - 4 * Ech, r.Right - 4 * Ech, r.Bottom - 12 * Ech);
+                    TextRenderer.DrawText(g, DateLisible(n.Date), petite,
+                        Rectangle.Round(new RectangleF(r.X + Marge * Ech, r.Y, r.Width - (Marge + Croix) * Ech, Croix * Ech)),
+                        Color.FromArgb(88, 90, 98), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.PreserveGraphicsClipping);
                     if (n != editee)
                         TextRenderer.DrawText(g, n.Texte, f, ZoneTexte(n), Encre,
                             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
@@ -341,6 +361,13 @@ namespace BlocNotesTdah89
                 foreach (Trait t in tab.Traits) DessinerTrait(g, p, t);
                 if (enCours != null) DessinerTrait(g, p, enCours);
             }
+        }
+
+        static string DateLisible(string jour)
+        {
+            DateTime d;
+            return DateTime.TryParseExact(jour, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)
+                ? d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
         }
 
         void DessinerTrait(Graphics g, Pen p, Trait t)
@@ -399,7 +426,7 @@ namespace BlocNotesTdah89
 
         Note Creer(float x, float y, string texte)
         {
-            var n = new Note { X = x, Y = y, W = LargeurNote, H = HauteurNote, Texte = texte, Couleur = couleur };
+            var n = new Note { X = x, Y = y, W = LargeurNote, H = HauteurNote, Texte = texte, Couleur = couleur, Date = Stockage.Jour(DateTime.Now) };
             Ajuster(n); tab.Notes.Add(n);
             return n;
         }
@@ -532,6 +559,39 @@ namespace BlocNotesTdah89
             if (editee != null) saisie.Focus();
         }
 
+        // Range les notes en lignes, les plus recentes d'abord ; un second clic inverse l'ordre.
+        void Trier()
+        {
+            ChoisirOutil(false, false);
+            if (tab.Notes.Count < 2) return;
+            Memoriser(stock.EnTexte(tab));
+            anciennesDabord = !anciennesDabord;
+            int sens = anciennesDabord ? 1 : -1;
+            var rang = new Dictionary<Note, int>();
+            float x0 = float.MaxValue, y0 = float.MaxValue;
+            foreach (Note n in tab.Notes)
+            {
+                rang[n] = rang.Count;
+                x0 = Math.Min(x0, n.X); y0 = Math.Min(y0, n.Y);
+            }
+            var ordre = new List<Note>(tab.Notes);
+            ordre.Sort((a, b) => {
+                int c = string.CompareOrdinal(a.Date, b.Date);
+                return sens * (c != 0 ? c : rang[a].CompareTo(rang[b]));
+            });
+            const float ecart = 20;
+            float largeur = Math.Max(LargeurNote, toile.Width / ecran - 80), x = x0, y = y0, haut = 0;
+            foreach (Note n in ordre)
+            {
+                if (x > x0 && x + n.W > x0 + largeur) { x = x0; y += haut + ecart; haut = 0; }
+                n.X = x; n.Y = y; x += n.W + ecart; haut = Math.Max(haut, n.H);
+            }
+            // La liste garde l'ordre chronologique, pour departager les notes de meme date.
+            if (sens < 0) ordre.Reverse();
+            tab.Notes = ordre;
+            choisie = null; Modifie(); ToutVoir();
+        }
+
         void ToutVoir()
         {
             FinirSaisie();
@@ -649,12 +709,13 @@ namespace BlocNotesTdah89
             if (geste != null) return;
             try
             {
-                List<string> recus = stock.PrendreDictee();
+                string jour;
+                List<string> recus = stock.PrendreDictee(out jour);
                 if (recus.Count > 0)
                 {
                     string sans = stock.EnTexte(tab);
                     var ajoutees = new List<Note>();
-                    foreach (string s in recus) { PointF p = PlaceLibre(); ajoutees.Add(Creer(p.X, p.Y, s)); }
+                    foreach (string s in recus) { PointF p = PlaceLibre(); Note n = Creer(p.X, p.Y, s); n.Date = jour; ajoutees.Add(n); }
                     // Si l'enregistrement rate, on retire ces notes : elles seront relues au tour suivant.
                     try { stock.Enregistrer(tab); }
                     catch (Exception) { foreach (Note n in ajoutees) tab.Notes.Remove(n); throw; }
