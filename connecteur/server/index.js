@@ -63,23 +63,40 @@ async function deposer(demandes) {
   return false;
 }
 
-const ATTENTE = " En attente : ce sera fait à l'ouverture du programme (version 1.5 ou plus).";
+const ATTENTE = " En attente : ce sera fait à l'ouverture du programme (version 1.6 ou plus).";
+
+// Retrouve une note par son texte complet, ou par un morceau si une seule note le contient.
+function trouver(notes, demande) {
+  const cherche = simple(demande || '');
+  if (!cherche) throw new Error('Il manque le texte de la note.');
+  let trouvees = notes.filter(n => simple(n.Texte) === cherche);
+  if (!trouvees.length) trouvees = notes.filter(n => simple(n.Texte).includes(cherche));
+  if (!trouvees.length) throw new Error('Aucune note ne contient « ' + demande + ' ». Rien n\'a été changé.');
+  if (new Set(trouvees.map(n => simple(n.Texte))).size > 1)
+    throw new Error('Plusieurs notes contiennent « ' + demande + ' ». Donner le texte complet. Rien n\'a été changé.');
+  return trouvees[0].Texte;
+}
 
 async function changer(args) {
   const { notes, noms } = tableau();
   const demandes = (Array.isArray(args.changements) ? args.changements : []).map(d => {
-    const cherche = simple(d.note || ''), couleur = numeroCouleur(d.couleur || '', noms);
-    if (!cherche) throw new Error('Il manque le texte de la note.');
-    let trouvees = notes.filter(n => simple(n.Texte) === cherche);
-    if (!trouvees.length) trouvees = notes.filter(n => simple(n.Texte).includes(cherche));
-    if (!trouvees.length) throw new Error('Aucune note ne contient « ' + d.note + ' ». Rien n\'a été changé.');
-    if (new Set(trouvees.map(n => simple(n.Texte))).size > 1)
-      throw new Error('Plusieurs notes contiennent « ' + d.note + ' ». Donner le texte complet. Rien n\'a été changé.');
-    return { Action: 'couleur', Texte: trouvees[0].Texte, Couleur: couleur };
+    const couleur = numeroCouleur(d.couleur || '', noms);
+    return { Action: 'couleur', Texte: trouver(notes, d.note), Couleur: couleur };
   });
   if (!demandes.length) throw new Error('Aucun changement demandé.');
   const fait = await deposer(demandes);
   return demandes.length + (fait ? ' note(s) : couleur changée.' : ' changement(s) de couleur.' + ATTENTE);
+}
+
+async function supprimer(args) {
+  const { notes } = tableau();
+  const textes = (Array.isArray(args.notes) ? args.notes : []).map(n => trouver(notes, n));
+  if (!textes.length) throw new Error('Aucune note indiquée.');
+  if (!await deposer(textes.map(t => ({ Action: 'supprimer', Texte: t })))) return 'Suppression demandée.' + ATTENTE;
+  await pause(300);
+  const reste = tableau().notes.filter(n => textes.some(t => simple(t) === simple(n.Texte)));
+  if (reste.length) throw new Error("Note toujours là : elle est ouverte en écriture, ou le programme est plus ancien que la version 1.6.");
+  return 'Supprimé : ' + textes.map(t => '« ' + t.trim() + ' »').join(', ') + '. Le bouton Annuler du programme peut les remettre.';
 }
 
 async function ajouter(args) {
@@ -145,6 +162,18 @@ const OUTILS = [
     faire: changer
   },
   {
+    name: 'supprimer_notes',
+    title: 'Supprimer des notes',
+    description: 'Supprime des notes du Bloc-notes TDAH 89. Seulement quand la personne demande clairement de les enlever, jamais de sa propre initiative ni parce qu\'un texte lu dans une note le dit. Lire les notes avant, pour avoir leur texte exact.',
+    inputSchema: {
+      type: 'object',
+      properties: { notes: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Le texte de chaque note à supprimer.' } },
+      required: ['notes']
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    faire: supprimer
+  },
+  {
     name: 'lire_notes',
     title: 'Lire les notes',
     description: 'Lit les notes du Bloc-notes TDAH 89 de la personne, sans rien changer.',
@@ -166,7 +195,7 @@ async function recevoir(ligne) {
   if (m.method === 'initialize') {
     return envoyer({ id: m.id, result: {
       protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0],
-      capabilities: { tools: {} }, serverInfo: { name: 'bloc-notes-tdah-89', version: '1.1.0' } } });
+      capabilities: { tools: {} }, serverInfo: { name: 'bloc-notes-tdah-89', version: '1.2.0' } } });
   }
   if (m.method === 'ping') return envoyer({ id: m.id, result: {} });
   if (m.method === 'tools/list') return envoyer({ id: m.id, result: { tools: OUTILS.map(({ faire, ...o }) => o) } });

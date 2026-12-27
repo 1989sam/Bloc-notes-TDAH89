@@ -45,7 +45,7 @@ Il faut Windows, un compte Claude et l'application Claude pour ordinateur. Claud
 2. Télécharger `Bloc-notes-TDAH-89.mcpb` depuis la liste des fichiers.
 3. Double-cliquer dessus, puis cliquer sur « Installer » dans l'application Claude.
 
-Le connecteur ajoute les notes, change leur couleur et les lit, uniquement dans le dossier `Bloc-notes TDAH 89`. Il n'envoie rien sur Internet lui-même, mais les notes que Claude lit arrivent dans la conversation. Son code est dans le dossier `connecteur`.
+Le connecteur ajoute les notes, change leur couleur, les supprime et les lit, uniquement dans le dossier `Bloc-notes TDAH 89`. Il n'envoie rien sur Internet lui-même, mais les notes que Claude lit arrivent dans la conversation. Son code est dans le dossier `connecteur`.
 
 ## Ajouter des notes depuis un autre programme
 

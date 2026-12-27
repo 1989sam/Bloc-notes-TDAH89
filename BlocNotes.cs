@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 namespace BlocNotesTdah89
 {
@@ -47,7 +47,7 @@ namespace BlocNotesTdah89
     // Demande deposee par le connecteur Claude dans un fichier demande-*.json.
     public class Demande
     {
-        public string Action { get; set; }   // "ajouter" ou "couleur"
+        public string Action { get; set; }   // "ajouter", "couleur" ou "supprimer"
         public string Texte { get; set; }
         public int Couleur { get; set; }
         public string Date;                  // jour du depot, rempli a la lecture
@@ -942,13 +942,15 @@ namespace BlocNotesTdah89
             return a.Replace("\r", "").Trim() == b.Replace("\r", "").Trim();
         }
 
-        // Ajouts en couleur et changements de couleur demandes par le connecteur.
+        // Ajouts en couleur, changements de couleur et suppressions demandes par le connecteur.
         void Demandes()
         {
             var fichiers = new List<string>();
             List<Demande> recues = stock.LireDemandes(fichiers);
             if (fichiers.Count == 0) return;
             string sans = stock.EnTexte(tab);
+            var listeAvant = new List<Note>(tab.Notes);
+            bool retiree = false;
             var ajoutees = new List<Note>();
             var changees = new List<Note>();
             var avantelles = new List<int>();
@@ -961,6 +963,11 @@ namespace BlocNotesTdah89
                     Note n = Creer(p.X, p.Y, d.Texte);
                     n.Couleur = c; n.Date = d.Date; ajoutees.Add(n);
                 }
+                else if (d.Action == "supprimer")
+                {
+                    // Une note ouverte en ecriture n'est jamais retiree sous les doigts de la personne.
+                    if (tab.Notes.RemoveAll(n => n != editee && MemeTexte(n.Texte, d.Texte)) > 0) retiree = true;
+                }
                 else if (d.Action == "couleur")
                     foreach (Note n in tab.Notes)
                         if (n.Couleur != c && MemeTexte(n.Texte, d.Texte))
@@ -968,17 +975,18 @@ namespace BlocNotesTdah89
                             changees.Add(n); avantelles.Add(n.Couleur); n.Couleur = c;
                         }
             }
-            if (ajoutees.Count + changees.Count > 0)
+            if (retiree || ajoutees.Count + changees.Count > 0)
             {
                 // Si l'enregistrement rate, on defait tout : les demandes seront relues au tour suivant.
                 try { stock.Enregistrer(tab); }
                 catch (Exception)
                 {
-                    foreach (Note n in ajoutees) tab.Notes.Remove(n);
+                    tab.Notes = listeAvant;
                     for (int i = changees.Count - 1; i >= 0; i--) changees[i].Couleur = avantelles[i];
                     throw;
                 }
                 Memoriser(sans);
+                if (choisie != null && !tab.Notes.Contains(choisie)) choisie = null;
                 if (editee != null) saisie.BackColor = Fonds[NumeroCouleur(editee)];
                 toile.Invalidate();
             }
