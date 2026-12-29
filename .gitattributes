@@ -5,3 +5,4 @@
 *.exe binary
 *.ico binary
 *.mcpb binary
+maj.txt -text

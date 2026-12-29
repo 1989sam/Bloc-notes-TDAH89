@@ -1,7 +1,8 @@
 // Bloc-notes TDAH 89 : un tableau blanc tout simple pour Windows.
-// Tout est dans ce fichier. Compilation : voir compiler.bat
+// La mise à jour est dans MiseAJour.cs. Compilation : voir compiler.bat
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -15,7 +16,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyCompany("INFANTINO")]
 
 namespace BlocNotesTdah89
 {
@@ -265,7 +268,9 @@ namespace BlocNotesTdah89
         readonly Toile toile = new Toile();
         readonly TextBox saisie = new TextBox();
         const string Nom = "Bloc-notes TDAH 89";
-        readonly Button bStylo = new Button(), bGomme = new Button(), bEpingler = new Button(), bAnnuler = new Button();
+        readonly Button bStylo = new Button(), bGomme = new Button(), bEpingler = new Button(), bAnnuler = new Button(), bMaj = new Button();
+        Nouveaute majDisponible;
+        bool majEnCours;
         readonly List<Button> bCouleurs = new List<Button>();
         readonly ToolTip bulle = new ToolTip();
         readonly System.Windows.Forms.Timer minuteur = new System.Windows.Forms.Timer();
@@ -303,27 +308,29 @@ namespace BlocNotesTdah89
             var barre = new FlowLayoutPanel {
                 Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = Color.White, Padding = new Padding(P(8), P(6), P(8), P(6)) };
-            barre.Controls.Add(Bouton(new Button(), "Nouvelle note", 114, (o, e) => NouvelleAuCentre()));
+            barre.Controls.Add(Bouton(new Button(), "Nouvelle note", 108, (o, e) => NouvelleAuCentre()));
             Button dicter = Bouton(new Button(), "Dicter", 80, (o, e) => Dicter());
             dicter.BackColor = Encre; dicter.ForeColor = Color.White;
             barre.Controls.Add(dicter);
-            barre.Controls.Add(Bouton(bStylo, "Dessiner", 82, (o, e) => ChoisirOutil(!stylo, false)));
-            barre.Controls.Add(Bouton(bGomme, "Gomme", 80, (o, e) => ChoisirOutil(false, !gomme)));
+            barre.Controls.Add(Bouton(bStylo, "Dessiner", 76, (o, e) => ChoisirOutil(!stylo, false)));
+            barre.Controls.Add(Bouton(bGomme, "Gomme", 70, (o, e) => ChoisirOutil(false, !gomme)));
             for (int i = 0; i < Fonds.Length; i++)
             {
                 int c = i;
-                Button b = Bouton(new Button(), "", 36, (o, e) => ChoisirCouleur(c));
+                Button b = Bouton(new Button(), "", 32, (o, e) => ChoisirCouleur(c));
                 b.BackColor = Fonds[i];
                 b.MouseUp += (o, e) => { if (e.Button == MouseButtons.Right) NommerCouleurs(c); };
                 bCouleurs.Add(b); barre.Controls.Add(b);
             }
             barre.Controls.Add(Bouton(new Button(), "Noms", 64, (o, e) => NommerCouleurs(couleur)));
             MajNoms();
-            barre.Controls.Add(Bouton(bAnnuler, "Annuler", 76, (o, e) => Annuler()));
+            barre.Controls.Add(Bouton(bAnnuler, "Annuler", 70, (o, e) => Annuler()));
             barre.Controls.Add(Bouton(new Button(), "Tri date", 78, (o, e) => Trier(false)));
-            barre.Controls.Add(Bouton(new Button(), "Tri couleur", 94, (o, e) => Trier(true)));
-            barre.Controls.Add(Bouton(new Button(), "Tout voir", 80, (o, e) => ToutVoir()));
-            barre.Controls.Add(Bouton(bEpingler, "Épingler", 84, (o, e) => Epingler(!epinglee)));
+            barre.Controls.Add(Bouton(new Button(), "Tri couleur", 88, (o, e) => Trier(true)));
+            barre.Controls.Add(Bouton(new Button(), "Tout voir", 74, (o, e) => ToutVoir()));
+            barre.Controls.Add(Bouton(bEpingler, "Épingler", 76, (o, e) => Epingler(!epinglee)));
+            barre.Controls.Add(Bouton(bMaj, "Mise à jour", 92, (o, e) => { if (majDisponible != null) InstallerMaj(); else VerifierMaj(true); }));
+            bulle.SetToolTip(bMaj, "Vérifie sur GitHub si une version plus récente existe");
 
             toile.Dock = DockStyle.Fill;
             toile.BackColor = Color.FromArgb(250, 250, 248);
@@ -349,10 +356,81 @@ namespace BlocNotesTdah89
             minuteur.Start();
             ChoisirCouleur(0); MajAnnuler();
             ReprendrePlace(stock.ChargerPlace());
-            Shown += (o, e) => { if (tab.Notes.Count + tab.Traits.Count > 0) ToutVoir(); toile.Focus(); };
+            Shown += (o, e) => { if (tab.Notes.Count + tab.Traits.Count > 0) ToutVoir(); toile.Focus(); VerifierMaj(false); };
         }
 
-        void Etat(string s) { Text = Nom + " - " + s; }
+        void Etat(string s) { Text = Nom + " " + MiseAJour.Actuelle.ToString(2) + " - " + s; }
+
+        // ----- Mise à jour -----
+        void Sur(MethodInvoker action)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(action); }
+            catch (InvalidOperationException) { } // fenêtre fermée entre-temps
+        }
+
+        static void Fond(ThreadStart action) { var t = new Thread(action); t.IsBackground = true; t.Start(); }
+
+        // Au démarrage la vérification est muette ; après un clic, elle dit toujours ce qu'elle a trouvé.
+        void VerifierMaj(bool clic)
+        {
+            if (majEnCours) return;
+            majEnCours = true;
+            if (clic) bMaj.Text = "Patiente...";
+            Fond(() =>
+            {
+                if (!clic) { Thread.Sleep(3000); MiseAJour.Nettoyer(Application.ExecutablePath); }
+                Nouveaute n = null; string erreur = null;
+                try { n = MiseAJour.Chercher(); }
+                catch (System.Net.WebException) { erreur = "GitHub ne répond pas. Vérifie la connexion Internet, ou le filtrage de l'école."; }
+                catch (Exception ex) { erreur = ex.Message; }
+                Sur(() =>
+                {
+                    majEnCours = false;
+                    bMaj.Text = "Mise à jour";
+                    if (erreur != null) { if (clic) MessageBox.Show(this, erreur, Nom, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (n.Version > MiseAJour.Actuelle)
+                    {
+                        majDisponible = n;
+                        bMaj.Text = "Installer la " + n.Version.ToString(2); bMaj.Width = P(110);
+                        bMaj.BackColor = Color.FromArgb(200, 30, 40); bMaj.ForeColor = Color.White;
+                        if (clic) InstallerMaj();
+                        return;
+                    }
+                    bMaj.Text = "À jour"; bMaj.ForeColor = Color.FromArgb(20, 120, 60);
+                    if (clic) MessageBox.Show(this, "Tu as la dernière version (" + MiseAJour.Actuelle.ToString(2) + ").", Nom, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            });
+        }
+
+        void InstallerMaj()
+        {
+            if (majEnCours) return;
+            if (MessageBox.Show(this, "La version " + majDisponible.Version.ToString(2) + " est disponible (ici : " + MiseAJour.Actuelle.ToString(2) + ").\n\nNouveautés : " + majDisponible.Texte +
+                "\n\nL'installer maintenant ? Le programme va redémarrer. Les notes sont gardées.", Nom, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            majEnCours = true;
+            string programme = Application.ExecutablePath;
+            Fond(() =>
+            {
+                Exception erreur = null;
+                try { MiseAJour.Installer(majDisponible, programme, p => Sur(() => { if (majEnCours) bMaj.Text = p + " %"; })); }
+                catch (Exception ex) { erreur = ex; }
+                Sur(() =>
+                {
+                    majEnCours = false;
+                    if (erreur == null)
+                    {
+                        Programme.Relancer = programme; // relancé par Main, une fois les notes enregistrées et la fenêtre fermée
+                        Close();
+                        if (!IsDisposed) { Programme.Relancer = null; bMaj.Text = "Au prochain"; bMaj.Enabled = false; }
+                        return;
+                    }
+                    bMaj.Text = "Installer la " + majDisponible.Version.ToString(2);
+                    string t = erreur is UnauthorizedAccessException ? "Pas le droit d'écrire dans ce dossier. Place le programme dans un autre dossier." : erreur.Message;
+                    if (MessageBox.Show(this, t + "\n\nOuvrir la page GitHub pour la télécharger à la main ?", Nom, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                        try { Process.Start(MiseAJour.Page); } catch (Exception) { }
+                });
+            });
+        }
 
         // ----- Place de la fenetre -----
         static bool ALEcran(Rectangle r)
@@ -430,7 +508,7 @@ namespace BlocNotesTdah89
             b.Text = texte; b.Size = new Size(P(largeur), P(36));
             b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Color.FromArgb(205, 207, 212);
             b.BackColor = Color.White; b.ForeColor = Encre;
-            b.Margin = new Padding(P(3)); b.Click += clic;
+            b.Margin = new Padding(P(2), P(3), P(2), P(3)); b.Click += clic;
             return b;
         }
 
@@ -1012,6 +1090,8 @@ namespace BlocNotesTdah89
 
     static class Programme
     {
+        public static string Relancer; // programme à rouvrir après une mise à jour
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -1037,6 +1117,8 @@ namespace BlocNotesTdah89
                     MessageBox.Show("Le programme ne peut pas ouvrir tes notes.\n\n" + ex.Message, "Bloc-notes TDAH 89");
                 }
             }
+            if (Relancer != null)
+                try { Process.Start(Relancer, args.Length > 0 ? "\"" + args[0] + "\"" : ""); } catch (Exception) { }
         }
     }
 }

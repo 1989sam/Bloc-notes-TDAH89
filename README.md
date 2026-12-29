@@ -7,7 +7,7 @@ Un tableau blanc tout simple pour Windows 10 et 11 : un seul fichier .exe, sans 
 ## Télécharger
 
 1. Ouvrir `Bloc-notes-TDAH-89.exe` dans la liste des fichiers, puis cliquer sur le bouton de téléchargement.
-2. Lancer le programme. Windows peut afficher un avertissement, car il n'est pas signé : « Informations complémentaires », puis « Exécuter quand même ».
+2. Lancer le programme. Windows peut afficher un avertissement, car il est signé avec un certificat personnel que Windows ne connaît pas : « Informations complémentaires », puis « Exécuter quand même ».
 
 ## Utilisation
 
@@ -26,6 +26,10 @@ Un tableau blanc tout simple pour Windows 10 et 11 : un seul fichier .exe, sans 
 - Bouton Épingler : bloquer la fenêtre à sa place et à sa taille ; recliquer pour la libérer. Le programme se rouvre toujours là où il était
 - Molette : zoomer ; glisser le fond : se déplacer
 - Annuler ou Ctrl + Z : revenir en arrière
+
+## Mise à jour
+
+Le programme vérifie au démarrage s'il existe une version plus récente sur GitHub. Le bouton à droite de la barre l'installe et relance le programme. Les notes sont gardées. Seules les versions signées avec la clé INFANTINO sont acceptées.
 
 ## Où sont les notes
 
@@ -54,3 +58,5 @@ Le connecteur ajoute les notes, change leur couleur, les supprime et les lit, un
 ## Compiler
 
 Lancer `compiler.bat`. Il utilise le compilateur C# déjà présent dans Windows.
+
+Publier une version : augmenter le numéro dans `BlocNotes.cs`, compiler, puis faire glisser la clé `.pfx` sur `signer.bat`. Il signe le .exe et crée `maj.txt`. Envoyer les deux ensemble sur GitHub, jamais la clé.
