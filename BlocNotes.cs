@@ -16,8 +16,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Bloc-notes TDAH 89")]
 [assembly: AssemblyProduct("Bloc-notes TDAH 89")]
-[assembly: AssemblyVersion("1.10.0.0")]
-[assembly: AssemblyFileVersion("1.10.0.0")]
+[assembly: AssemblyVersion("1.11.0.0")]
+[assembly: AssemblyFileVersion("1.11.0.0")]
 [assembly: AssemblyCompany("INFANTINO")]
 
 namespace BlocNotesTdah89
@@ -32,6 +32,8 @@ namespace BlocNotesTdah89
         public string Texte { get; set; }
         public int Couleur { get; set; }
         public string Date { get; set; }   // creation, AAAA-MM-JJ HH:MM:SS
+        public List<Trait> Traits { get; set; }   // dessin de la note, mesure depuis son coin en haut a gauche
+        public Note() { Traits = new List<Trait>(); }
     }
 
     public class Trait
@@ -42,7 +44,7 @@ namespace BlocNotesTdah89
     public class Tableau
     {
         public List<Note> Notes { get; set; }
-        public List<Trait> Traits { get; set; }
+        public List<Trait> Traits { get; set; }    // dessins libres faits avant la version 1.11
         public List<string> Noms { get; set; }     // nom de chaque couleur : Ecole, Maison...
         public Tableau() { Notes = new List<Note>(); Traits = new List<Trait>(); Noms = new List<string>(); }
     }
@@ -106,10 +108,17 @@ namespace BlocNotesTdah89
             if (t.Traits == null) t.Traits = new List<Trait>();
             if (t.Noms == null) t.Noms = new List<string>();
             t.Notes.RemoveAll(n => n == null);
-            t.Traits.RemoveAll(r => r == null || r.Points == null || r.Points.Count < 4);
-            foreach (Note n in t.Notes) if (n.Texte == null) n.Texte = "";
+            t.Traits.RemoveAll(Illisible);
+            foreach (Note n in t.Notes)
+            {
+                if (n.Texte == null) n.Texte = "";
+                if (n.Traits == null) n.Traits = new List<Trait>();
+                n.Traits.RemoveAll(Illisible);
+            }
             return t;
         }
+
+        static bool Illisible(Trait r) { return r == null || r.Points == null || r.Points.Count < 4; }
 
         public static string Jour(DateTime d) { return d.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture); }
 
@@ -261,7 +270,7 @@ namespace BlocNotesTdah89
             Color.FromArgb(255, 188, 112), Color.FromArgb(214, 192, 250) };
         static readonly string[] NomsCouleurs = { "Jaune", "Rose", "Vert", "Bleu", "Orange", "Violet" };
         static readonly Color Encre = Color.FromArgb(28, 30, 36);
-        const float LargeurNote = 220, HauteurNote = 110, Marge = 12, Croix = 24;
+        const float LargeurNote = 220, HauteurNote = 110, Marge = 12, Croix = 24, Bord = 4;
 
         readonly Stockage stock;
         Tableau tab;
@@ -283,6 +292,7 @@ namespace BlocNotesTdah89
         Rectangle placeFixe;
         DateTime derniereModif;
         Note choisie, editee;
+        Note feuille;              // note dans laquelle on est en train de dessiner
         Trait enCours;
         string geste;              // "vue", "note", "taille", "trait", "gomme"
         string avant;              // etat avant le geste, pour Annuler
@@ -312,7 +322,7 @@ namespace BlocNotesTdah89
             Button dicter = Bouton(new Button(), "Dicter", 80, (o, e) => Dicter());
             dicter.BackColor = Encre; dicter.ForeColor = Color.White;
             barre.Controls.Add(dicter);
-            barre.Controls.Add(Bouton(bStylo, "Dessiner", 76, (o, e) => ChoisirOutil(!stylo, false)));
+            barre.Controls.Add(Bouton(bStylo, "Dessiner", 76, (o, e) => BasculerStylo()));
             barre.Controls.Add(Bouton(bGomme, "Gomme", 70, (o, e) => ChoisirOutil(false, !gomme)));
             for (int i = 0; i < Fonds.Length; i++)
             {
@@ -536,6 +546,12 @@ namespace BlocNotesTdah89
                     TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
                 n.H = Math.Max(n.H, t.Height + Marge + Croix + 14);
             }
+            // Ni son dessin.
+            foreach (Trait t in n.Traits)
+                for (int i = 0; i + 1 < t.Points.Count; i += 2)
+                {
+                    n.W = Math.Max(n.W, t.Points[i] + Bord); n.H = Math.Max(n.H, t.Points[i + 1] + Bord);
+                }
         }
 
         // ----- Affichage -----
@@ -552,6 +568,8 @@ namespace BlocNotesTdah89
             using (var petite = new Font("Segoe UI", Math.Max(1f, 11f * Ech), GraphicsUnit.Pixel))
             using (var croix = new Pen(Color.FromArgb(150, Encre), Math.Max(1f, 1.6f * Ech)))
             using (var bord = new Pen(Encre, 2f * ecran))
+            using (var p = new Pen(Color.FromArgb(196, 60, 40), Math.Max(1f, 3.5f * Ech)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
                 foreach (Note n in tab.Notes)
                 {
                     RectangleF r = VersEcran(n);
@@ -569,12 +587,11 @@ namespace BlocNotesTdah89
                     if (n != editee)
                         TextRenderer.DrawText(g, n.Texte, f, ZoneTexte(n), Encre,
                             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+                    foreach (Trait t in n.Traits) DessinerTrait(g, p, t, n.X, n.Y);
+                    if (enCours != null && n == feuille) DessinerTrait(g, p, enCours, n.X, n.Y);
                 }
-            // Les traits passent au-dessus, pour pouvoir entourer une note.
-            using (var p = new Pen(Color.FromArgb(196, 60, 40), Math.Max(1f, 3.5f * Ech)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-            {
-                foreach (Trait t in tab.Traits) DessinerTrait(g, p, t);
-                if (enCours != null) DessinerTrait(g, p, enCours);
+                // Les anciens dessins libres restent au-dessus des notes.
+                foreach (Trait t in tab.Traits) DessinerTrait(g, p, t, 0, 0);
             }
         }
 
@@ -592,12 +609,12 @@ namespace BlocNotesTdah89
                 ? d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
         }
 
-        void DessinerTrait(Graphics g, Pen p, Trait t)
+        void DessinerTrait(Graphics g, Pen p, Trait t, float x0, float y0)
         {
             int n = t.Points.Count / 2;
             if (n < 2) return;
             var pts = new PointF[n];
-            for (int i = 0; i < n; i++) pts[i] = new PointF((t.Points[2 * i] - vueX) * Ech, (t.Points[2 * i + 1] - vueY) * Ech);
+            for (int i = 0; i < n; i++) pts[i] = new PointF((t.Points[2 * i] + x0 - vueX) * Ech, (t.Points[2 * i + 1] + y0 - vueY) * Ech);
             g.DrawLines(p, pts);
         }
 
@@ -656,7 +673,9 @@ namespace BlocNotesTdah89
         }
 
         // Premiere place libre dans la partie visible, puis en dessous.
-        PointF PlaceLibre()
+        PointF PlaceLibre() { return PlaceLibre(LargeurNote, HauteurNote); }
+
+        PointF PlaceLibre(float largeur, float hauteur)
         {
             float pas = 20, l = toile.Width / Ech;
             float x0 = vueX + pas, y0 = vueY + pas;
@@ -664,7 +683,7 @@ namespace BlocNotesTdah89
             for (int i = 0; i < 4000; i++)
             {
                 float x = x0 + (i % colonnes) * (LargeurNote + pas), y = y0 + (i / colonnes) * (HauteurNote + pas);
-                var r = new RectangleF(x, y, LargeurNote, HauteurNote);
+                var r = new RectangleF(x, y, largeur, hauteur);
                 if (!tab.Notes.Exists(n => new RectangleF(n.X, n.Y, n.W, n.H).IntersectsWith(r))) return new PointF(x, y);
             }
             return new PointF(x0, y0);
@@ -715,9 +734,11 @@ namespace BlocNotesTdah89
             if (editee == null) return;
             Note n = editee; editee = null;
             pretSaisie = false; saisie.Visible = false;
-            if (n.Texte.Trim().Length == 0) { tab.Notes.Remove(n); if (choisie == n) choisie = null; }
+            if (Vide(n)) { tab.Notes.Remove(n); if (choisie == n) choisie = null; }
             Modifie();
         }
+
+        static bool Vide(Note n) { return n.Texte.Trim().Length == 0 && n.Traits.Count == 0; }
 
         void Supprimer(Note n)
         {
@@ -727,9 +748,36 @@ namespace BlocNotesTdah89
             tab.Notes.Remove(n); choisie = null; Modifie();
         }
 
+        // Dessiner se fait dans la note ouverte ou selectionnee. Sans note, on en cree une grande.
+        void BasculerStylo()
+        {
+            if (stylo) { ChoisirOutil(false, false); return; }
+            Note n = editee ?? choisie;
+            FinirSaisie();
+            if (n == null)
+            {
+                Memoriser(stock.EnTexte(tab));
+                PointF p = PlaceLibre(320, 240);
+                n = Creer(p.X, p.Y, "");
+                n.W = 320; n.H = 240;
+            }
+            else if (!tab.Notes.Contains(n)) tab.Notes.Add(n); // note encore vide, que FinirSaisie vient de retirer
+            choisie = n;
+            RendreVisible(n);
+            ChoisirOutil(true, false);
+            Modifie();
+        }
+
         void ChoisirOutil(bool dessin, bool efface)
         {
-            FinirSaisie(); stylo = dessin; gomme = efface;
+            FinirSaisie();
+            // Une note restee sans texte ni dessin disparait quand on pose l'outil.
+            if (!dessin && tab.Notes.RemoveAll(Vide) > 0)
+            {
+                if (choisie != null && !tab.Notes.Contains(choisie)) choisie = null;
+                Modifie();
+            }
+            stylo = dessin; gomme = efface;
             bStylo.BackColor = dessin ? Encre : Color.White;
             bStylo.ForeColor = dessin ? Color.White : Encre;
             bGomme.BackColor = efface ? Encre : Color.White;
@@ -744,11 +792,15 @@ namespace BlocNotesTdah89
             float rayon = 10 / zoom, pas = Math.Max(1f, rayon / 2);
             float l = Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
             int n = (int)(l / pas) + 1;
-            int enleves = tab.Traits.RemoveAll(t => {
-                for (int i = 0; i <= n; i++)
-                    if (Touche(t, a.X + (b.X - a.X) * i / n, a.Y + (b.Y - a.Y) * i / n, rayon)) return true;
-                return false;
-            });
+            int enleves = 0;
+            for (int i = 0; i <= n; i++)
+            {
+                float x = a.X + (b.X - a.X) * i / n, y = a.Y + (b.Y - a.Y) * i / n;
+                enleves += tab.Traits.RemoveAll(t => Touche(t, x, y, rayon));
+                // Seulement la note du dessus : pas le dessin d'une note cachee dessous.
+                Note sous = NoteSous(new PointF(x, y));
+                if (sous != null) enleves += sous.Traits.RemoveAll(t => Touche(t, x - sous.X, y - sous.Y, rayon));
+            }
             if (enleves == 0) return;
             if (!bouge) { Memoriser(avant); bouge = true; }
             Modifie();
@@ -901,7 +953,17 @@ namespace BlocNotesTdah89
             PointF p = VersTableau(e.Location);
             if (e.Button == MouseButtons.Middle || e.Button == MouseButtons.Right) { geste = "vue"; return; }
             if (e.Button != MouseButtons.Left) return;
-            if (stylo) { geste = "trait"; enCours = new Trait { Points = new List<float> { p.X, p.Y } }; return; }
+            if (stylo)
+            {
+                feuille = NoteSous(p);
+                if (feuille == null) { bulle.Show("Dessine à l'intérieur d'une note.", toile, e.X + P(14), e.Y + P(14), 1800); return; }
+                avant = stock.EnTexte(tab);
+                tab.Notes.Remove(feuille); tab.Notes.Add(feuille); // passe devant
+                choisie = feuille;
+                geste = "trait"; enCours = new Trait { Points = new List<float>() };
+                AjouterPoint(p); toile.Invalidate();
+                return;
+            }
             if (gomme) { geste = "gomme"; avant = stock.EnTexte(tab); choisie = null; Gommer(p, p); return; }
             Note n = NoteSous(p);
             choisie = n;
@@ -916,8 +978,16 @@ namespace BlocNotesTdah89
             toile.Invalidate();
         }
 
+        // Le trait s'arrete au bord de sa note.
+        void AjouterPoint(PointF p)
+        {
+            enCours.Points.Add(Math.Max(Bord, Math.Min(feuille.W - Bord, p.X - feuille.X)));
+            enCours.Points.Add(Math.Max(Bord, Math.Min(feuille.H - Bord, p.Y - feuille.Y)));
+        }
+
         void Deplace(object o, MouseEventArgs e)
         {
+            if (stylo && geste == null) toile.Cursor = NoteSous(VersTableau(e.Location)) != null ? Cursors.Cross : Cursors.No;
             if (geste == null) return;
             if (geste == "gomme") { Gommer(VersTableau(depart), VersTableau(e.Location)); depart = e.Location; return; }
             if (!bouge && geste != "trait" && Math.Abs(e.X - depart.X) + Math.Abs(e.Y - depart.Y) < P(4)) return;
@@ -926,7 +996,7 @@ namespace BlocNotesTdah89
             {
                 vueX -= (e.X - depart.X) / Ech; vueY -= (e.Y - depart.Y) / Ech; depart = e.Location;
             }
-            else if (geste == "trait") { enCours.Points.Add(p.X); enCours.Points.Add(p.Y); }
+            else if (geste == "trait") AjouterPoint(p);
             else
             {
                 if (!bouge) Memoriser(avant);
@@ -944,12 +1014,12 @@ namespace BlocNotesTdah89
 
         void Relache(object o, MouseEventArgs e)
         {
-            if (geste == "trait" && enCours != null && enCours.Points.Count >= 4)
+            if (geste == "trait" && enCours != null && enCours.Points.Count >= 4 && tab.Notes.Contains(feuille))
             {
-                Memoriser(stock.EnTexte(tab));
-                tab.Traits.Add(enCours); Modifie();
+                Memoriser(avant);
+                feuille.Traits.Add(enCours); Modifie();
             }
-            enCours = null; geste = null; toile.Invalidate();
+            enCours = null; feuille = null; geste = null; toile.Invalidate();
         }
 
         void DoubleClic(object o, MouseEventArgs e)
@@ -1079,7 +1149,7 @@ namespace BlocNotesTdah89
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            FinirSaisie();
+            ChoisirOutil(false, false);
             if (modifie && !Sauver() && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(this, "Impossible d'enregistrer dans :\n" + stock.Dossier + "\n\nFermer quand même et perdre les derniers changements ?",
                     Nom, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;

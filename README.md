@@ -17,12 +17,12 @@ Un tableau blanc tout simple pour Windows 10 et 11 : un seul fichier .exe, sans 
 - Glisser une note : la déplacer ; glisser son coin en bas à droite : l'agrandir
 - Croix en haut à droite d'une note : la supprimer
 - Bouton Dicter : ouvre la dictée de Windows (Windows + H) dans une note
-- Bouton Dessiner : tracer à la souris
+- Bouton Dessiner : tracer à la souris dans la note sélectionnée, ou dans une nouvelle note si aucune ne l'est. Le dessin suit sa note
 - Bouton Gomme : cliquer sur un trait, ou passer dessus en gardant le clic, pour l'effacer. Recliquer sur le bouton, ou Échap, pour revenir aux notes
 - Carrés de couleur : choisir la couleur de la prochaine note, ou changer celle de la note sélectionnée
 - Bouton Noms (ou clic droit sur une couleur) : donner un nom à chaque couleur, par exemple École, Maison ou Travail. Il s'affiche à côté de la date
 - Bouton Tri date : ranger les notes, les plus récentes d'abord ; recliquer pour inverser
-- Bouton Tri couleur : une ligne par couleur, les plus récentes d'abord. Les dessins ne bougent pas avec les tris
+- Bouton Tri couleur : une ligne par couleur, les plus récentes d'abord. Les dessins suivent leur note
 - Bouton Épingler : bloquer la fenêtre à sa place et à sa taille ; recliquer pour la libérer. Le programme se rouvre toujours là où il était
 - Molette : zoomer ; glisser le fond : se déplacer
 - Annuler ou Ctrl + Z : revenir en arrière
